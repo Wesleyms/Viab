@@ -289,6 +289,57 @@ ser visto como fonte de energia compatível, não como componente que precisa se
 
 ---
 
+## 8-B. Atualização de firmware (OTA) — existe código p/ a bateria?
+
+**Resposta curta:** o app **não** contém código para atualizar o firmware de uma
+bateria de terceiros, e **nenhum binário de firmware vem embarcado no APK**. O que existe
+é o orquestrador OTA da própria DJI (`libDJIUpgradeCore.so`), que só atualiza componentes
+DJI com firmware **assinado e baixado do servidor**.
+
+### Como o OTA funciona
+1. **Sem firmware no app.** Varredura do XAPK não achou `.bin/.img/.dfu/.fw/.sig/.pkg`
+   (apenas `AssetManifest.bin` e `DebugProbesKt.bin`, que não são firmware).
+2. **Consulta ao servidor:** `FFI_FetchFirmwareInformation` → `downloadUrl` + `md5`
+   (endpoints `/app/upgrade/check`, `/app/upgrade/public/check`; tela
+   `/ebike/page/upgrade/page_upgrade.dart`).
+3. **Download** do pacote assinado (verificação `content-md5`).
+4. **Transferência para o bike** em segmentos, pela ligação (BLE/LTE):
+   `ReceiveFirmwareDataRequest module_id / file_size / file_name`,
+   `FirmwareFileReceiveReq(Success/Failed) file_id`, com retries configuráveis.
+5. **Distribuição por componente/submódulo:** cada módulo é identificado por
+   `component`, `device_type`, `device_index`, `module_id`, `component_uuid`, com versão
+   própria. Atualização "consistente" (todos os módulos numa leva):
+   `FFI_StdStartConsistentUpgrade`, `FFI_CancelConsistentUpgrade`,
+   observers de progresso (`FFI_StdUpgradeProgressObserver`, `UpgradeStep.upgrading`,
+   `progress:`).
+
+### A bateria é um componente desse esquema
+Evidências: `GetSubModuleSN`, `GetSubModuleVersion`, `EBikeSubModuleInfo(Msg/Para)`,
+`_onBatteryActive activateModulePushMsg`, `total_battery_value`, `EbikeExtBatteryInfo`,
+`FFI_StdConfigFileSubModuleInformation`. Ou seja, a bateria DJI recebe firmware pelo mesmo
+pipeline dos demais módulos — não há um canal separado "só da bateria".
+
+### Por que isso NÃO serve para o Packbooster (e os bloqueios)
+- **MD5 + assinatura obrigatórios:** `firmware verify md5`, `module_file md5 check failed`,
+  `bind Step2 success: firmware signed`.
+- **Assinatura/nonce verificados no device:** `CARE_FIRMWARE_NONCE_VERIFY_FAIL`,
+  `CARE_FIRMWARE_SIGNATURE_ERROR` (e `FLY_SAFE_SIGNATURE_ERROR`).
+- **Amarração a conta/SN/MAC + blacklist:** `CARE_FIRMWARE_ACCOUNT_VERIFY_FAIL`,
+  `CARE_FIRMWARE_DRONE_SN_VERIFY_FAIL`, `CARE_FIRMWARE_SERVCE_MAC_VERIFY_FAIL`,
+  `CARE_FIRMWARE_IN_BLACKLIST`, `CANNOT_UPGRADE_IN_CUR_STATE`.
+
+Conclusão: firmware não assinado pela DJI é rejeitado pelo hardware. O app só empurra
+**firmware DJI assinado** em **componentes DJI**.
+
+### Recomendação para o Packbooster
+- O update de firmware do Packbooster precisa ser um **caminho próprio e independente**
+  (bootloader/DFU próprio, assinatura própria) — nunca depender do OTA do app Avinox.
+- **Não** apresentar o Packbooster como submódulo DJI no barramento: isso faria o sistema
+  esperar firmware assinado DJI e marcá-lo como `EbikeComponentIllegalStatus` / disparar
+  alarme. Ser visto como fonte de energia compatível, não como componente registrável.
+
+---
+
 ## 9. Metodologia e limites
 
 - Análise **100% estática** do APK 1.4.3 (unzip + `strings` sobre DEX e `.so`; `libapp.so`
