@@ -340,6 +340,117 @@ Conclusão: firmware não assinado pela DJI é rejeitado pelo hardware. O app s�
 
 ---
 
+## 8-C. Extensor de autonomia / uso de 2 baterias (bateria externa)
+
+**Sim — o sistema Avinox/DJI prevê explicitamente uma bateria externa / extensor de
+autonomia como componente de primeira classe.** Este é o achado mais importante para o
+posicionamento do Packbooster.
+
+### Evidências (strings em `libapp.so`)
+- **Tipo de componente reconhecido:** `DJI_BIKE_EXTERNAL_BATTERY`,
+  `DevicePartTypeExternalBattery`.
+- **Capacidade por modelo:** `EbikeDeviceCapExternalBattery`, `isSupportExternalBattery`,
+  `DeviceCapacityState changed: isSupportExternalBattery=`,
+  `deviceCapExternalBatteryFromV1String` (anunciada no TLV/string de capacidades),
+  `shouldShowExtBattery` (UI condicional), `extChargeMaxSocAction: device does not
+  support external battery` (bikes sem suporte recusam).
+- **Termo de produto:** `charge_battery_extender` / `battery_extender`
+  ("Zusatzakku" = akku auxiliar, em alemão).
+- **Mensagem de dados:** `EbikeExtBatteryInfo`, `ExternalBatteryCapMsg`.
+
+### Dados que o app lê da bateria externa
+| Campo | Significado |
+|---|---|
+| `externalBatteryCap` / `externalBatteryCapacity` | Capacidade / carga da externa |
+| `extBatteryState` / `extBatteryStateEnum` / `extBatteryStatus` | Estado (carregando/descarregando/erro) |
+| `extBatteryTemp` | Temperatura da externa |
+| `externalBatteryCycleTimes` / `extBatteryCycleTimes` | Nº de ciclos |
+| `externalBatteryHealth` | Saúde (SOH) |
+| `EbikeExtBatteryChargeMaxSoc` / `ebikeExtBatteryChargeMaxSoc` | Limite máx. de carga (configurável) |
+| `totalBatteryCap` | **Capacidade combinada** (interna + externa) |
+| `startExtBatteryListening` / `stopExtBatteryListening` | Escuta em tempo real do estado da externa |
+
+### O que isso significa para o Packbooster
+- A **arquitetura de extensor do Packbooster casa com um conceito nativo** do sistema: o
+  motor/app já sabe somar uma segunda fonte (`totalBatteryCap`) e exibir seu estado.
+- **A pergunta-chave (a testar no hardware):** um extensor de terceiros consegue ser
+  aceito como `DevicePartTypeExternalBattery` — ou o sistema só reconhece o range extender
+  oficial da DJI (por bind/assinatura de componente), marcando um terceiro como
+  `EbikeComponentIllegalStatus`?
+- **Dois cenários de produto, conforme a resposta acima:**
+  1. **Compatível "nativo"** (ideal): o Packbooster é enxergado como bateria externa e seu
+     estado aparece no app. Exige descobrir como a externa oficial se identifica/parea no
+     barramento (provável handshake de componente) — alvo de captura no bike real.
+  2. **Fonte de energia transparente** (robusto e seguro): o Packbooster entrega energia
+     pelo caminho elétrico sem se registrar como componente, evitando
+     `EbikeComponentIllegalStatus`. O app não mostra a externa, mas a autonomia aumenta.
+     É o fallback garantido enquanto o cenário 1 não é validado.
+
+---
+
+## 9-B. Ferramenta de diagnóstico / verificação de erros do BMS
+
+**Viável — é leitura, não esbarra na assinatura de firmware.** O app carrega a lista
+completa de falhas que o BMS reporta. Catálogo extraído:
+
+| Falha | Categoria |
+|---|---|
+| Undervoltage / Cell Undervoltage | Tensão baixa |
+| Voltage Too High / Cell Voltage Too High | Tensão alta |
+| Discharge Overcurrent | Sobrecorrente de descarga |
+| External Short Circuit | Curto-circuito externo |
+| Imbalance | Desbalanceamento de célula |
+| Temperature Too High / Too Low | Temperatura de célula |
+| Charging Temperature Too High | Temperatura de carga |
+| MOSFET Temperature Too High (carga / descarga) | Temperatura do MOSFET |
+| Three-Terminal Fuse Temperature Too High | Fusível de 3 terminais (temp.) |
+| Three-Terminal Fuse Voltage Too High | Fusível de 3 terminais (tensão) |
+| Low Temperature Charging / Discharging Protection | Proteção por baixa temperatura |
+| Temperature Sensor Error | Sensor NTC com defeito |
+
+### Dois caminhos para a ferramenta
+- **Caminho A — via BLE (como o app lê):** ler `EbikeBatteryInfo`, `EbikeAbnormalInfo`,
+  `EbikeExtBatteryInfo` pelo protocolo. Não abre a bateria. Risco: leitura de detalhe de
+  célula pode exigir o canal pareado/autenticado (seção 5) — confirmar por sniff BLE.
+- **Caminho B — direto no BMS (recomendado p/ bancada):** ler os registradores de falha
+  pela interface de serviço do pack (provável UART/I²C/SMBus no conector, ou SWD no IC do
+  BMS). Diagnóstico **independente da DJI**, no domínio que a WF já domina com packs
+  próprios. Caminho mais robusto para um produto de reparo.
+
+### Firmware em reparo (resumo da seção 8-B)
+Re-gravar firmware numa bateria DJI **só** pelo fluxo OTA oficial (assinado + bind de
+conta/SN/MAC). Firmware não assinado pela DJI é rejeitado no device. A maioria dos reparos,
+porém, é estado de proteção do BMS / célula / fusível — recuperável no nível do BMS, sem
+tocar no firmware.
+
+---
+
+## 9-C. Plano de bancada (próximos passos no hardware)
+
+Objetivo: decidir entre os cenários de produto acima com dados reais.
+
+1. **Sniff BLE (bike + app oficial):**
+   - Capturar o log HCI (Android: *Bluetooth HCI snoop log* nas opções de desenvolvedor).
+   - Mapear: handshake de segurança (seção 5), mensagens `EbikeBatteryInfo` /
+     `EbikeExtBatteryInfo` / `EbikeCyclingData`, e os CmdSet/CmdId reais do DUML (lacuna
+     da seção 4).
+   - Responder: quais leituras são abertas vs. exigem pareamento.
+2. **Inspeção elétrica do conector da bateria (e do range extender oficial, se houver):**
+   - Levantar pinagem; identificar linhas de potência vs. dados.
+   - Com osciloscópio/analisador lógico: há barramento digital bateria↔motor? (CAN par
+     diferencial? UART? SMBus/I²C?) — este é o protocolo que o Packbooster precisa falar
+     para o cenário "compatível nativo".
+3. **Identificar o IC do BMS** no pack (marcação do chip) → datasheet → mapa de
+   registradores de falha para o Caminho B da ferramenta de diagnóstico.
+4. **Teste de aceitação de componente:** conectar uma fonte/extensor de teste e observar
+   se o app dispara `EbikeComponentIllegalStatus` ou aceita como `externalBattery`.
+
+> Entregáveis desta fase: (a) tabela CmdSet/CmdId do DUML preenchida; (b) definição do
+> barramento bateria↔motor; (c) decisão cenário 1 vs. 2 para o Packbooster; (d) mapa de
+> registradores do BMS para a ferramenta de diagnóstico.
+
+---
+
 ## 9. Metodologia e limites
 
 - Análise **100% estática** do APK 1.4.3 (unzip + `strings` sobre DEX e `.so`; `libapp.so`
