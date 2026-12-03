@@ -373,3 +373,30 @@ Todos os **nomes de falha** (reasons) embarcados no app, em inglês:
 **S39.** Update-Datei wird heruntergeladen ...
 
 **S40.** Update verfügbar
+
+---
+
+## 5. Confirmação em campo (relatos da comunidade)
+
+> Cruzamento dos códigos extraídos do firmware com relatos públicos (emtbforums, AvinoxLab).
+> AvinoxLab é um projeto independente (dono de Orbea Wild LT); os textos abaixo são relatos de donos, **não** documentação oficial DJI. Avinox **não publica** tabela de erros.
+
+| Código | Status público | O que a comunidade relata | Nosso achado (firmware) |
+|---|---|---|---|
+| `0x160900ab` | **Confirmado em campo** | "Main battery communication error" (Crítico). Surge com **bateria externa de terceiros em paralelo**, quando a principal chega a **70–80%**; motor desliga; **some ao desconectar o extensor**. Fix oficioso: "remova o range extender de terceiros". | Família 1609 (bateria), `reason` dinâmico; `suggestion` = bloco do **cabo‑Y** (compartilhado com `ac`). |
+| `0x160900a4` | **Não decodificado publicamente** | — (ninguém no fórum listou) | **Achado nosso.** Sugestão embarcada: *"Remova as ligações externas e tente reiniciar para recuperar"*. É o erro que apareceu no display do Wesley. |
+| `0x160900ac` | **Não decodificado publicamente** | — | **Achado nosso.** `reason` dinâmico (closures `Wqm`/`Xqm`); `suggestion` = troubleshooting do **cabo de força tipo‑Y**: atualizar firmware, teste cruzado do carregador, checar conectores das 2 pontas do cabo‑Y / porta de alimentação da bateria / lado da unidade de assistência (poeira, sujeira, corrosão por água), trocar cabo‑Y, unidade de assistência, bateria. |
+| `0x27030021` | **Confirmado em campo** | "Non-official bike battery / Illegal component detected" (Crítico). **Component binding anti-furto**: sistema não aceita bateria/display e corta assistência, mesmo com peças originais, até re-vincular no app. Fix do suporte: perfil → **"Mark devices as lost"** → Retrieve→Lost→Bind, por componente, e reiniciar. | Família 2703 (sistema/segurança); alinha com `EbikeSecurityCtrl` / `BIKE_BLE_KEY` da descompilação. |
+| `0x2701007a` | **Confirmado em campo** | "Motor error", reportado **junto com `0x27030021`**. | Já tínhamos: *comunicação motor↔bateria anormal* (電機與電池通信異常). O motor falha **em resposta** ao fault de bateria/componente. |
+| `0x2701006f` | Confirmado em campo | "No signal from speed sensor — motor power restricted" (sensor de velocidade). | Família 2701, sensor de roda. |
+
+### Fatos novos relevantes para o Packbooster
+
+- **Existe bateria dupla OFICIAL Avinox**, habilitada a partir do firmware **`v01.03.01.10`** (abr/2026). O firmware distingue a oficial (reconhecida via binding/comunicação) da de terceiros (só potência) — e é o cluster `1609`/`2703` que faz essa distinção.
+- O gatilho **70–80% SoC** é a assinatura do `0x160900ab`: ponto onde a redistribuição de corrente entre os packs em paralelo é máxima.
+- Camada dupla de defesa: **elétrica/comunicação** (`1609`) **+ vínculo criptográfico por componente** (`2703` / binding anti-furto). "Simular uma bateria real" teria que respeitar as duas.
+
+### Linha do tempo de firmware (AvinoxLab)
+`01.03.03.50` (Nov/26, atual) · `01.03.02.29` (Out/26) · `01.03.02.21` (Jul/26) · `01.03.02.16` (Jun/26) · **`01.03.01.10` (Abr/26 — libera dupla bateria oficial)** · `00.14.01.03` (Dez/25) · `00.13.04.01` (Out/25) · `00.12.05.07` (Jul/25) · `00.11.03.04` / `00.10.16.06` (Mai/25) · `00.09.09.07` (Fev/25) · `00.09.09.02` (Dez/24) · `00.08.03.06` (Nov/24) · `00.08.03.05` (Out/24) · `00.07.04.04` (Set/24).
+
+> Fontes: AvinoxLab — Avinox Error Codes & Fixes (avinoxlab.cc/error-codes); emtbforums — thread 0x160900ab com bateria externa em paralelo (thread 47404).
